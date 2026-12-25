@@ -1,7 +1,7 @@
 import os
 import requests
 
-PORTFOLIO_ID = "dplk8c86ba32a4e54984b9a82209ae068226"
+PORTFOLIO_ID = "5353758599370956800"
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
