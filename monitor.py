@@ -2,7 +2,7 @@ import os
 import json
 import requests
 
-PORTFOLIO_ID = "5327575374471933696"
+PORTFOLIO_ID = "5324565621480218113"
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 STATE_FILE = "last_state.json"
