@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from datetime import datetime, timezone, timedelta
 import requests
 
@@ -7,6 +8,9 @@ PORTFOLIO_ID = "5170016259600335617"
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 STATE_FILE = "last_state.json"
+
+CHECK_INTERVAL = 5    # 每 5 秒即時檢查一次
+RUN_DURATION = 300    # 單輪持續監控 5 分鐘（300 秒）
 
 TW_TZ = timezone(timedelta(hours=8))
 
@@ -22,7 +26,10 @@ HEADERS = {
 
 def send_tg(text):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": CHAT_ID, "text": text}, timeout=10)
+    try:
+        requests.post(url, json={"chat_id": CHAT_ID, "text": text}, timeout=5)
+    except Exception as e:
+        print("Telegram 發送失敗:", e)
 
 
 def fmt_time(ms):
@@ -45,14 +52,14 @@ def fmt_direction(side, pos_side):
     return f"{s} {ps}".strip()
 
 
-def fetch_post(url, payload):
+def fetch_post(session, url, payload):
     try:
-        r = requests.post(url, json=payload, headers=HEADERS, timeout=15)
+        r = session.post(url, json=payload, timeout=5)
         data = r.json()
         if data.get("code") == "000000" and data.get("data"):
             return data["data"].get("list", [])
     except Exception as e:
-        print("POST 抓取失敗:", e)
+        print("抓取失敗:", e)
     return []
 
 
@@ -65,16 +72,16 @@ def load_state():
 
 def save_state(ids):
     with open(STATE_FILE, "w") as f:
-        json.dump(list(ids)[-100:], f)
+        json.dump(list(ids)[-150:], f)
 
 
-def main():
-    is_first_run = not os.path.exists(STATE_FILE)
-    seen = load_state()
+def check_once(session, seen, is_first_run):
     alerts = []
+    changed = False
 
-    # 1. 監控公開成交紀錄（抓開倉、加倉、平倉）
+    # 1. 監控公開成交紀錄
     trades = fetch_post(
+        session,
         "https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/trade-history",
         {"portfolioId": PORTFOLIO_ID, "pageNumber": 1, "pageSize": 10},
     )
@@ -82,6 +89,7 @@ def main():
         uid = f"trade_{t.get('symbol')}_{t.get('time')}_{t.get('qty')}_{t.get('price')}"
         if uid not in seen:
             seen.add(uid)
+            changed = True
             symbol = t.get("symbol", "N/A")
             price = float(t.get("price") or 0)
             qty = float(t.get("qty") or 0)
@@ -100,8 +108,9 @@ def main():
             )
             alerts.append(msg)
 
-    # 2. 監控歷史平倉紀錄（抓完整盈虧）
+    # 2. 監控歷史平倉紀錄
     positions = fetch_post(
+        session,
         "https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/position-history",
         {"portfolioId": PORTFOLIO_ID, "pageNumber": 1, "pageSize": 5},
     )
@@ -109,6 +118,7 @@ def main():
         uid = f"pos_{p.get('symbol')}_{p.get('opened')}_{p.get('closed')}"
         if uid not in seen:
             seen.add(uid)
+            changed = True
             symbol = p.get("symbol", "N/A")
             avg_cost = float(p.get("avgCost") or 0)
             avg_close = float(p.get("avgClosePrice") or 0)
@@ -130,14 +140,35 @@ def main():
 
     if is_first_run:
         send_tg(
-            f"✅ 幣安帶單員 {PORTFOLIO_ID} 正式監控已啟動！\n"
-            f"已記錄初始資料（成交 {len(trades)} 筆、平倉 {len(positions)} 筆），之後有新動作會立刻通知你。"
+            f"✅ 幣安帶單員 {PORTFOLIO_ID} 極速監控已啟動！\n"
+            f"已記錄初始資料（成交 {len(trades)} 筆、平倉 {len(positions)} 筆），每 {CHECK_INTERVAL} 秒即時檢查。"
         )
+        changed = True
     else:
         for msg in alerts:
             send_tg(msg)
 
-    save_state(seen)
+    return changed
+
+
+def main():
+    session = requests.Session()
+    session.headers.update(HEADERS)
+
+    is_first_run = not os.path.exists(STATE_FILE)
+    seen = load_state()
+
+    start_time = time.time()
+    while True:
+        changed = check_once(session, seen, is_first_run)
+        is_first_run = False
+        if changed:
+            save_state(seen)
+
+        elapsed = time.time() - start_time
+        if elapsed >= RUN_DURATION:
+            break
+        time.sleep(CHECK_INTERVAL)
 
 
 if __name__ == "__main__":
