@@ -4,7 +4,7 @@ import time
 from datetime import datetime, timezone, timedelta
 import requests
 
-PORTFOLIO_ID = "5326578112370546433"  # 另一個專案請改為 "5170016259600335617"
+PORTFOLIO_ID = "5170016259600335617"  # 另一個專案請改為 "5170016259600335617"
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
